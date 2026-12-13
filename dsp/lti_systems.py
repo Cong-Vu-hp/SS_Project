@@ -66,22 +66,3 @@ def my_lfilter_stateful(b, a, x, state=None):
 
     return y_output, (new_x_hist, new_y_hist)
         
-if __name__ == "__main__":
-    from dsp.biquad import design_lowpass
-    rng = np.random.default_rng(42)
-    x_long = rng.standard_normal(4096)
-    b_lp, a_lp = design_lowpass(fc=1000, fs=44100, Q=0.707)
-
-    # 1. Lọc một lần nguyên khối 4096 mẫu
-    y_full_ref = my_lfilter(b_lp, a_lp, x_long)
-
-    # 2. Cắt thành 4 khối 1024 mẫu và truyền state nối tiếp nhau
-    state = None
-    chunks_out = []
-    for i in range(0, 4096, 1024):
-        y_chunk, state = my_lfilter_stateful(b_lp, a_lp, x_long[i : i + 1024], state)
-        chunks_out.append(y_chunk)
-    y_stream = np.concatenate(chunks_out)
-
-    print("Lọc nối khối khớp nguyên khối:", np.allclose(y_stream, y_full_ref))
-    print("Sai số lớn nhất:", np.max(np.abs(y_stream - y_full_ref)))

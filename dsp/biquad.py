@@ -1,8 +1,9 @@
 import numpy as np 
 import scipy.signal
-import matplotlib.pyplot as plt
 import matplotlib
 matplotlib.use("QtAgg")
+import matplotlib.pyplot as plt
+
 
 def _normalize_coeffs(b0, b1, b2, a0, a1, a2):
     """Chuẩn hóa toàn bộ hệ số theo a0 để đảm bảo a[0] = 1.0."""
@@ -157,11 +158,3 @@ def plot_filter_analysis(b, a, fs, title="Phân tích Bộ lọc Biquad"):
 
     plt.tight_layout()
     plt.show()
-
-if __name__ == "__main__":
-    fs_test = 44100
-    # Thử nghiệm bộ lọc Peaking EQ tăng +6 dB tại 1000 Hz
-    b_eq, a_eq = design_peaking(fc=1000, fs=fs_test, gain_db=6.0, Q=1.0)
-    stable, _, poles = check_stability(b_eq, a_eq)
-    print(f"Hệ thống ổn định: {stable} | Bán kính cực lớn nhất: {np.max(np.abs(poles)):.4f}")
-    plot_filter_analysis(b_eq, a_eq, fs_test, title="Peaking EQ (+6 dB @ 1000 Hz)")
