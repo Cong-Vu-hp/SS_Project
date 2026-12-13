@@ -3,3 +3,7 @@ __pycache__/
 *.pyc
 *.wav
 .DS_Store
+
+build/
+dist/
+*.spec

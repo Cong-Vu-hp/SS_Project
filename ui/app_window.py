@@ -26,7 +26,6 @@ from PyQt6.QtWidgets import (
 from audio.engine import load_wav, save_wav
 from audio.stream import RealtimeAudioProcessor
 from dsp.biquad import (
-    check_stability,
     design_bandpass,
     design_highpass,
     design_highshelf,
@@ -79,6 +78,10 @@ class AudioLabWindow(QMainWindow):
         self.rt_timer = QTimer(self)
         self.rt_timer.setInterval(50)
         self.rt_timer.timeout.connect(self._update_realtime_plots)
+        self.wav_debounce_timer = QTimer(self)
+        self.wav_debounce_timer.setSingleShot(True)
+        self.wav_debounce_timer.setInterval(120)
+        self.wav_debounce_timer.timeout.connect(self._process_and_plot_wav)
 
         self._init_ui()
         self._on_source_changed()
@@ -105,11 +108,17 @@ class AudioLabWindow(QMainWindow):
         left_layout = QVBoxLayout(left_container)
         left_layout.setSpacing(10)
 
-        left_layout.addWidget(self._build_source_group())
-        left_layout.addWidget(self._build_mode_group())
-        left_layout.addWidget(self._build_params_group())
-        left_layout.addWidget(self._build_eq_group())
-        left_layout.addWidget(self._build_action_group())
+        self.group_source = self._build_source_group()
+        self.group_mode = self._build_mode_group()
+        self.group_params = self._build_params_group()
+        self.group_eq = self._build_eq_group()
+        self.group_action = self._build_action_group()
+
+        left_layout.addWidget(self.group_source)
+        left_layout.addWidget(self.group_mode)
+        left_layout.addWidget(self.group_params)
+        left_layout.addWidget(self.group_eq)
+        left_layout.addWidget(self.group_action)
         left_layout.addStretch()
 
         left_scroll.setWidget(left_container)
@@ -151,7 +160,7 @@ class AudioLabWindow(QMainWindow):
         return group
 
     def _build_mode_group(self):
-        group = QGroupBox("2. Chế độ xử lý (Signals & Systems)")
+        group = QGroupBox("2. Chế độ xử lý (Signals && Systems)")
         layout = QVBoxLayout(group)
 
         self.combo_mode = QComboBox()
@@ -168,28 +177,46 @@ class AudioLabWindow(QMainWindow):
         return group
 
     def _build_params_group(self):
-        group = QGroupBox("3. Tham số biến đổi & Bộ lọc đơn")
+        group = QGroupBox("3. Tham số biến đổi && Bộ lọc đơn")
         layout = QVBoxLayout(group)
 
-        # Thanh trượt tốc độ (0.5x - 2.0x)
-        self.lbl_speed, self.slider_speed = self._make_slider(
-            layout, "Tốc độ (Factor):", 50, 200, 150, self._on_param_changed
+        # Đóng gói từng thanh trượt vào widget riêng để ẩn/hiện sạch sẽ không để khoảng trống
+        self.w_speed, self.lbl_speed, self.slider_speed = self._make_slider_block(
+            "Tốc độ (Factor):", 50, 200, 150, self._on_param_changed
+        )
+    
+        self.w_distort, self.lbl_distort, self.slider_distort = self._make_slider_block(
+            "Độ bóp méo (Gain):", 10, 150, 60, self._on_param_changed
         )
 
-        # Thanh trượt Gain bóp méo (1.0 - 15.0)
-        self.lbl_distort, self.slider_distort = self._make_slider(
-            layout, "Độ bóp méo (Gain):", 10, 150, 60, self._on_param_changed
+        self.w_distort_mode = QWidget()
+        dm_layout = QVBoxLayout(self.w_distort_mode)
+        dm_layout.setContentsMargins(0, 2, 0, 2)
+        dm_layout.setSpacing(4)
+        dm_layout.addWidget(QLabel("Chế độ bóp méo (Mode):"))
+        self.combo_distort_mode = QComboBox()
+        self.combo_distort_mode.addItem("Soft Clipping (tanh)", userData="soft")
+        self.combo_distort_mode.addItem("Hard Clipping (clip)", userData="hard")
+        self.combo_distort_mode.currentIndexChanged.connect(self._on_mode_changed)
+        dm_layout.addWidget(self.combo_distort_mode)
+
+        
+        self.w_threshold, self.lbl_threshold, self.slider_threshold = self._make_slider_block(
+            "Ngưỡng cắt (Threshold):", 5, 100, 30, self._on_param_changed
+        )
+        self.w_fc, self.lbl_fc, self.slider_fc = self._make_slider_block(
+            "Tần số cắt / trung tâm fc:", 80, 8000, 1000, self._on_param_changed
+        )
+        self.w_q, self.lbl_q, self.slider_q = self._make_slider_block(
+            "Hệ số phẩm chất Q:", 20, 500, 71, self._on_param_changed
         )
 
-        # Thanh trượt tần số cắt fc (80 Hz - 8000 Hz)
-        self.lbl_fc, self.slider_fc = self._make_slider(
-            layout, "Tần số cắt / trung tâm fc:", 80, 8000, 1000, self._on_param_changed
-        )
-
-        # Thanh trượt hệ số phẩm chất Q (0.2 - 5.0)
-        self.lbl_q, self.slider_q = self._make_slider(
-            layout, "Hệ số phẩm chất Q:", 20, 500, 71, self._on_param_changed
-        )
+        layout.addWidget(self.w_speed)
+        layout.addWidget(self.w_distort_mode)   
+        layout.addWidget(self.w_distort)
+        layout.addWidget(self.w_threshold)      
+        layout.addWidget(self.w_fc)
+        layout.addWidget(self.w_q)
 
         return group
 
@@ -197,15 +224,19 @@ class AudioLabWindow(QMainWindow):
         group = QGroupBox("4. Equalizer 3 dải (Bass – Mid – Treble)")
         layout = QVBoxLayout(group)
 
-        self.lbl_bass, self.slider_bass = self._make_slider(
-            layout, "Bass (150 Hz):", -120, 120, 0, self._on_eq_changed
+        w_bass, self.lbl_bass, self.slider_bass = self._make_slider_block(
+            "Bass (150 Hz):", -120, 120, 0, self._on_eq_changed
         )
-        self.lbl_mid, self.slider_mid = self._make_slider(
-            layout, "Mid (1000 Hz):", -120, 120, 0, self._on_eq_changed
+        w_mid, self.lbl_mid, self.slider_mid = self._make_slider_block(
+            "Mid (1000 Hz):", -120, 120, 0, self._on_eq_changed
         )
-        self.lbl_treble, self.slider_treble = self._make_slider(
-            layout, "Treble (4000 Hz):", -120, 120, 0, self._on_eq_changed
+        w_treble, self.lbl_treble, self.slider_treble = self._make_slider_block(
+            "Treble (4000 Hz):", -120, 120, 0, self._on_eq_changed
         )
+
+        layout.addWidget(w_bass)
+        layout.addWidget(w_mid)
+        layout.addWidget(w_treble)
 
         btn_reset_eq = QPushButton("Đặt lại EQ về 0 dB")
         btn_reset_eq.clicked.connect(self._reset_eq)
@@ -214,7 +245,7 @@ class AudioLabWindow(QMainWindow):
         return group
 
     def _build_action_group(self):
-        group = QGroupBox("5. Điều khiển phát & Xuất file")
+        group = QGroupBox("5. Điều khiển phát && Xuất file")
         layout = QVBoxLayout(group)
 
         # Hàng nút cho chế độ WAV Offline
@@ -272,13 +303,15 @@ class AudioLabWindow(QMainWindow):
         )
         layout.addWidget(self.plot_time)
 
-        # Đồ thị 2: Phổ biên độ RFFT (Thang Logarit 20 Hz - 20 kHz)
+        # Đồ thị 2: Phổ biên độ RFFT (Khóa trục Logarit 20 Hz - 20 kHz chống trôi)
         self.plot_fft = pg.PlotWidget(title="Miền tần số (self_rfft + Cửa sổ Hanning): |X(f)| vs |Y(f)|")
         self.plot_fft.setLabel("left", "Biên độ", units="dB")
         self.plot_fft.setLabel("bottom", "Tần số (Hz — Thang Logarit)")
         self.plot_fft.setLogMode(x=True, y=False)
-        self.plot_fft.setXRange(np.log10(20), np.log10(20000))
-        self.plot_fft.setYRange(-110, 5)
+        self.plot_fft.setMouseEnabled(x=False, y=False)
+        self.plot_fft.enableAutoRange(x=False, y=False)
+        self.plot_fft.setXRange(np.log10(20), np.log10(20000), padding=0)
+        self.plot_fft.setYRange(-150, 5, padding=0)
         self.plot_fft.showGrid(x=True, y=True, alpha=0.25)
         self.plot_fft.addLegend(offset=(10, 10))
         self.curve_fft_in = self.plot_fft.plot(
@@ -289,13 +322,15 @@ class AudioLabWindow(QMainWindow):
         )
         layout.addWidget(self.plot_fft)
 
-        # Đồ thị 3: Đáp ứng biên độ bộ lọc |H(f)| (Bode Plot)
+        # Đồ thị 3: Đáp ứng biên độ bộ lọc |H(f)| (Bode Plot — Khóa trục chống trôi)
         self.plot_bode = pg.PlotWidget(title="Đáp ứng biên độ bộ lọc LTI |H(e^jw)| (Bode Magnitude)")
         self.plot_bode.setLabel("left", "Độ lợi", units="dB")
         self.plot_bode.setLabel("bottom", "Tần số (Hz — Thang Logarit)")
         self.plot_bode.setLogMode(x=True, y=False)
-        self.plot_bode.setXRange(np.log10(20), np.log10(20000))
-        self.plot_bode.setYRange(-30, 18)
+        self.plot_bode.setMouseEnabled(x=False, y=False)
+        self.plot_bode.enableAutoRange(x=False, y=False)
+        self.plot_bode.setXRange(np.log10(20), np.log10(20000), padding=0)
+        self.plot_bode.setYRange(-30, 18, padding=0)
         self.plot_bode.showGrid(x=True, y=True, alpha=0.25)
         self.plot_bode.addLine(y=0, pen=pg.mkPen("#888888", style=Qt.PenStyle.DashLine))
         self.curve_bode = self.plot_bode.plot(pen=pg.mkPen("#22c55e", width=2.0))
@@ -303,16 +338,22 @@ class AudioLabWindow(QMainWindow):
 
         return panel
 
-    def _make_slider(self, parent_layout, title, min_val, max_val, init_val, callback):
+    def _make_slider_block(self, title, min_val, max_val, init_val, callback):
+        container = QWidget()
+        vbox = QVBoxLayout(container)
+        vbox.setContentsMargins(0, 2, 0, 2)
+        vbox.setSpacing(4)
+
         lbl = QLabel(title)
         slider = QSlider(Qt.Orientation.Horizontal)
         slider.setMinimum(min_val)
         slider.setMaximum(max_val)
         slider.setValue(init_val)
         slider.valueChanged.connect(callback)
-        parent_layout.addWidget(lbl)
-        parent_layout.addWidget(slider)
-        return lbl, slider
+
+        vbox.addWidget(lbl)
+        vbox.addWidget(slider)
+        return container, lbl, slider
 
     # =========================================================================
     # XỬ LÝ SỰ KIỆN NGUỒN, CHẾ ĐỘ & THAM SỐ
@@ -379,17 +420,22 @@ class AudioLabWindow(QMainWindow):
             self.slider_fc.blockSignals(False)
             self.slider_q.blockSignals(False)
 
-        # Bật/tắt thanh trượt tương ứng với chế độ đang chọn
-        self.slider_speed.setEnabled(mode == "speed")
-        self.slider_distort.setEnabled(mode == "distort")
-        is_single_filter = mode in ("lowpass", "highpass", "bandpass")
-        self.slider_fc.setEnabled(is_single_filter)
-        self.slider_q.setEnabled(is_single_filter)
+        # Ẩn/hiện động từng thanh trượt trong Phần 3 và cả khung Phần 3 / Phần 4
+        show_speed = mode == "speed"
+        show_distort = mode == "distort"
+        show_filter = mode in ("lowpass", "highpass", "bandpass")
+        show_eq = mode == "eq"
+        is_hard = self.combo_distort_mode.currentData() == "hard"
 
-        is_eq = mode == "eq"
-        self.slider_bass.setEnabled(is_eq)
-        self.slider_mid.setEnabled(is_eq)
-        self.slider_treble.setEnabled(is_eq)
+        self.w_speed.setVisible(show_speed)
+        self.w_distort_mode.setVisible(show_distort)
+        self.w_distort.setVisible(show_distort)
+        self.w_threshold.setVisible(show_distort and is_hard)
+        self.w_fc.setVisible(show_filter)
+        self.w_q.setVisible(show_filter)
+
+        self.group_params.setVisible(show_speed or show_distort or show_filter)
+        self.group_eq.setVisible(show_eq)
 
         self._update_param_labels()
         self._sync_realtime_params(reset_mode=True)
@@ -404,7 +450,7 @@ class AudioLabWindow(QMainWindow):
         self._update_bode_plot()
 
         if not self._is_realtime() and self.wav_original is not None:
-            self._process_and_plot_wav()
+            self.wav_debounce_timer.start()
 
     def _on_eq_changed(self):
         self._update_param_labels()
@@ -412,8 +458,8 @@ class AudioLabWindow(QMainWindow):
         self._update_bode_plot()
 
         if not self._is_realtime() and self.wav_original is not None:
-            self._process_and_plot_wav()
-
+            self.wav_debounce_timer.start()
+            
     def _reset_eq(self):
         for s in (self.slider_bass, self.slider_mid, self.slider_treble):
             s.blockSignals(True)
@@ -429,7 +475,9 @@ class AudioLabWindow(QMainWindow):
         bass = self.slider_bass.value() / 10.0
         mid = self.slider_mid.value() / 10.0
         treble = self.slider_treble.value() / 10.0
+        threshold = self.slider_threshold.value() / 100.0
 
+        self.lbl_threshold.setText(f"Ngưỡng cắt (Threshold): {threshold:.2f}")
         self.lbl_speed.setText(f"Tốc độ (Factor): {speed:.2f}x")
         self.lbl_distort.setText(f"Độ bóp méo (Gain): {gain:.1f}")
         self.lbl_fc.setText(f"Tần số cắt / trung tâm fc: {fc:.0f} Hz")
@@ -442,6 +490,8 @@ class AudioLabWindow(QMainWindow):
         if self.rt_processor is None:
             return
         self.rt_processor.distort_gain = self.slider_distort.value() / 10.0
+        self.rt_processor.distort_mode = self.combo_distort_mode.currentData()         # THÊM
+        self.rt_processor.distort_threshold = self.slider_threshold.value() / 100.0    # THÊM
         self.rt_processor.set_filter_params(
             fc=float(self.slider_fc.value()),
             Q=self.slider_q.value() / 100.0,
@@ -522,7 +572,9 @@ class AudioLabWindow(QMainWindow):
             y = change_speed(x, factor)
         elif mode == "distort":
             gain = self.slider_distort.value() / 10.0
-            y = self._call_distort_safe(x, gain)
+            threshold = self.slider_threshold.value() / 100.0
+            d_mode = self.combo_distort_mode.currentData()
+            y = distort_audio(x, gain=gain, threshold=threshold, mode=d_mode)
         elif mode == "lowpass":
             b, a = design_lowpass(fc, fs, q)
             y = self._apply_filter_array(b, a, x)
@@ -530,7 +582,6 @@ class AudioLabWindow(QMainWindow):
             b, a = design_highpass(fc, fs, q)
             y = self._apply_filter_array(b, a, x)
         elif mode == "bandpass":
-            # Tách giọng chính: lấy kênh Mid (nếu Stereo) rồi lọc thông dải 300 - 3400 Hz
             if x.ndim == 2:
                 mid, _ = extract_mid_side(x)
             else:
@@ -555,9 +606,13 @@ class AudioLabWindow(QMainWindow):
 
         self.wav_processed = np.clip(y, -1.0, 1.0).astype(np.float32)
 
-        # Vẽ miền thời gian (giảm mật độ điểm vẽ nếu file quá dài để giữ GUI mượt)
+        # Vẽ miền thời gian (giảm mật độ điểm vẽ nếu file dài để giữ GUI mượt)
         x_mono = np.mean(x, axis=1) if x.ndim == 2 else x
-        y_mono = np.mean(self.wav_processed, axis=1) if self.wav_processed.ndim == 2 else self.wav_processed
+        y_mono = (
+            np.mean(self.wav_processed, axis=1)
+            if self.wav_processed.ndim == 2
+            else self.wav_processed
+        )
 
         step_x = max(1, len(x_mono) // 12000)
         step_y = max(1, len(y_mono) // 12000)
@@ -570,8 +625,11 @@ class AudioLabWindow(QMainWindow):
         # Vẽ phổ biên độ RFFT bằng chính hàm compute_spectrum (gọi self_rfft)
         f_in, db_in = compute_spectrum(x_mono, fs)
         f_out, db_out = compute_spectrum(y_mono, fs)
-        self.curve_fft_in.setData(f_in[1:], db_in[1:])
-        self.curve_fft_out.setData(f_out[1:], db_out[1:])
+        mask_in = f_in > 0
+        mask_out = f_out > 0
+        self.curve_fft_in.setData(f_in[mask_in], db_in[mask_in])
+        self.curve_fft_out.setData(f_out[mask_out], db_out[mask_out])
+        self.plot_fft.setXRange(np.log10(20), np.log10(20000), padding=0)
 
     def _play_wav(self, processed=True):
         target = self.wav_processed if processed else self.wav_original
@@ -644,17 +702,18 @@ class AudioLabWindow(QMainWindow):
         x = self.rt_processor.latest_input
         y = self.rt_processor.latest_output
 
-        # Cập nhật dạng sóng 2048 mẫu (~46.4 ms)
         t = np.arange(len(x)) / fs
         self.curve_time_in.setData(t, x)
         self.curve_time_out.setData(t, y)
         self.plot_time.setXRange(0, t[-1], padding=0)
 
-        # Cập nhật phổ RFFT trực tiếp bằng hàm tự viết compute_spectrum (self_rfft)
         f_in, db_in = compute_spectrum(x, fs)
         f_out, db_out = compute_spectrum(y, fs)
-        self.curve_fft_in.setData(f_in[1:], db_in[1:])
-        self.curve_fft_out.setData(f_out[1:], db_out[1:])
+        mask_in = f_in > 0
+        mask_out = f_out > 0
+        self.curve_fft_in.setData(f_in[mask_in], db_in[mask_in])
+        self.curve_fft_out.setData(f_out[mask_out], db_out[mask_out])
+        self.plot_fft.setXRange(np.log10(20), np.log10(20000), padding=0)
 
     # =========================================================================
     # ĐỒ THỊ ĐÁP ỨNG TẦN SỐ BỘ LỌC |H(f)| (BODE PLOT)
@@ -681,24 +740,28 @@ class AudioLabWindow(QMainWindow):
         if not filters:
             freqs = np.logspace(np.log10(20), np.log10(20000), 512)
             self.curve_bode.setData(freqs, np.zeros_like(freqs))
+            self.plot_bode.setXRange(np.log10(20), np.log10(20000), padding=0)
             self.plot_bode.setTitle("Đáp ứng bộ lọc LTI |H(e^jw)| — Chế độ hiện tại không dùng bộ lọc IIR")
             return
 
-        # Tích đáp ứng tần số của các khâu nối tiếp: H_total(w) = H1(w) * H2(w) * ...
         h_total = None
         all_stable = True
         max_pole_r = 0.0
 
         for b, a in filters:
-            stable, _, poles = check_stability(b, a)
-            all_stable = all_stable and stable
+            poles = np.roots(a)
             if len(poles) > 0:
-                max_pole_r = max(max_pole_r, float(np.max(np.abs(poles))))
+                r = float(np.max(np.abs(poles)))
+                max_pole_r = max(max_pole_r, r)
+                if r >= 1.0:
+                    all_stable = False
             freqs, h = scipy.signal.freqz(b, a, worN=2048, fs=fs)
             h_total = h if h_total is None else (h_total * h)
 
+        mask = freqs > 0
         mag_db = 20.0 * np.log10(np.abs(h_total) + 1e-12)
-        self.curve_bode.setData(freqs[1:], mag_db[1:])
+        self.curve_bode.setData(freqs[mask], mag_db[mask])
+        self.plot_bode.setXRange(np.log10(20), np.log10(20000), padding=0)
         status_txt = "Ổn định" if all_stable else "KHÔNG ổn định"
         self.plot_bode.setTitle(
             f"Đáp ứng bộ lọc LTI |H(e^jw)| — {status_txt} (max|pole| = {max_pole_r:.4f} < 1)"

@@ -15,21 +15,21 @@ def Omega(fc, fs, Q=0.707):
     return (2*np.pi*fc)/fs
 
 def Alpha(fc, fs, Q=0.707):
-    return (np.sin(Omega))/(2*Q)
+    return (np.sin(Omega(fc, fs, Q)))/(2*Q)
 
 def design_lowpass(fc, fs, Q=0.707):
     omega = Omega(fc,fs,Q)
     alpha = Alpha(fc,fs,Q)
 
-    b0 = (1-np.cos(Omega))/2
-    b1 = 1 - np.cos(Omega)
-    b2 = (1 - np.cos(Omega))/2
+    b0 = (1-np.cos(omega))/2
+    b1 = 1 - np.cos(omega)
+    b2 = (1 - np.cos(omega))/2
 
     a0 = 1 + alpha
     a1 = -2*np.cos(omega)
     a2 = 1 - alpha
 
-    _normalize_coeffs(b0, b1, b2, a0, a1, a2)
+    return _normalize_coeffs(b0, b1, b2, a0, a1, a2)
 
 def design_highpass(fc, fs, Q=0.707):
     omega = Omega(fc,fs,Q)
@@ -43,7 +43,8 @@ def design_highpass(fc, fs, Q=0.707):
     a1 = -2*np.cos(omega)
     a2 = 1 - alpha
 
-    _normalize_coeffs(b0, b1, b2, a0, a1, a2)
+    return _normalize_coeffs(b0, b1, b2, a0, a1, a2)
+
 def design_bandpass(fc, fs, Q=0.707):
     omega = Omega(fc,fs,Q)
     alpha = Alpha(fc,fs,Q)
@@ -56,7 +57,7 @@ def design_bandpass(fc, fs, Q=0.707):
     a1 = -2*np.cos(omega)
     a2 = 1 - alpha
 
-    _normalize_coeffs(b0, b1, b2, a0, a1, a2)
+    return _normalize_coeffs(b0, b1, b2, a0, a1, a2)
 
 def design_lowshelf(fc, fs, gain_db, Q=0.707):
     """Bộ lọc Low-shelf: Tăng/giảm toàn bộ dải trầm (Bass)."""

@@ -29,6 +29,8 @@ class RealtimeAudioProcessor:
         # Chế độ hoạt động & tham số hiệu ứng (Tuần 4 GUI sẽ cập nhật trực tiếp qua các hàm setter)
         self.mode = "bypass"
         self.distort_gain = 5.0
+        self.distort_mode = "soft"          
+        self.distort_threshold = 0.3        
         self.cutoff_fc = 1000.0
         self.q_factor = 0.707
         self.bass_db = 0.0
@@ -106,8 +108,12 @@ class RealtimeAudioProcessor:
         if mode == "bypass":
             y = x
         elif mode == "distort":
-            # Khớp lại tham số nếu distort_audio của bạn dùng thêm threshold hoặc mode
-            y = distort_audio(x, gain=self.distort_gain)
+            y = distort_audio(
+                x,
+                gain=self.distort_gain,
+                threshold=self.distort_threshold,
+                mode=self.distort_mode,
+            )
         elif mode in ("lowpass", "highpass", "bandpass"):
             b, a = self.single_ba
             y, self.single_state = self._filter_block(b, a, x, self.single_state)
