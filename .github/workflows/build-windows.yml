@@ -1,0 +1,55 @@
+name: Build Windows EXE
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyinstaller numpy scipy matplotlib sounddevice PyQt6 pyqtgraph
+
+      - name: Build AudioLab.exe
+        run: |
+          pyinstaller --noconfirm --windowed --onefile `
+            --name "AudioLab" `
+            --icon "assets/icon.ico" `
+            --add-data "assets/icon.png;assets" `
+            --exclude-module tkinter `
+            --collect-all pyqtgraph `
+            --hidden-import sounddevice `
+            --collect-data _sounddevice_data `
+            --collect-submodules scipy.signal `
+            main.py
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AudioLab-Windows
+          path: dist/AudioLab.exe
+
+      - name: Publish to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/AudioLab.exe
+          name: "Signals & Systems Audio Lab ${{ github.ref_name }}"
+          generate_release_notes: true
