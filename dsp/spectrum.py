@@ -1,7 +1,5 @@
 import numpy as np
-import matplotlib
-matplotlib.use("TkAgg")  # Bắt buộc đặt trước dòng import pyplot
-import matplotlib.pyplot as plt
+
 def self_fft(x):
     x = np.asarray(x, dtype=np.complex128)
     N = len(x)
@@ -107,6 +105,7 @@ def plot_signal_and_spectrum(signal, fs, n_fft=2048):
     """
     Vẽ đồ thị dạng sóng miền thời gian x[n] và phổ biên độ |X(e^jw)| từ 20 Hz đến 20 kHz.
     """
+    import matplotlib.pyplot as plt
     mono = np.mean(signal, axis=1) if signal.ndim > 1 else signal
     t = np.arange(len(mono)) / fs
     freqs, mag_db = compute_spectrum(mono, fs, n_fft=n_fft)

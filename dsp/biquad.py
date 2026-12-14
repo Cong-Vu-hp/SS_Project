@@ -1,8 +1,5 @@
 import numpy as np 
 import scipy.signal
-import matplotlib
-matplotlib.use("QtAgg")
-import matplotlib.pyplot as plt
 
 
 def _normalize_coeffs(b0, b1, b2, a0, a1, a2):
@@ -122,6 +119,7 @@ def check_stability(b, a):
     return is_stable, zeros, poles
 
 def plot_filter_analysis(b, a, fs, title="Phân tích Bộ lọc Biquad"):
+    import matplotlib.pyplot as plt
     """Vẽ đáp ứng tần số Bode (dB) và Giản đồ Cực - Không trên mặt phẳng Z."""
     is_stable, zeros, poles = check_stability(b, a)
     freqs, h = scipy.signal.freqz(b, a, worN=2048, fs=fs)
