@@ -25,7 +25,7 @@ Tải [Audiolab.exe](https://github.com/Cong-Vu-hp/SS_Project/releases/download/
 * Xuất kết quả ra file ```.wav```
 
 ## Giao diện 
-### Bảng hiện thỉ (trái)
+### Bảng hiện thị (trái)
 1. Chọn đầu vào
 2. Chọn chức năng
 3. Điều chỉnh tham số cho các bộ lọc đơn và hiệu ứng (Gain, Threshold, $f_c$, $Q$, tốc độ).
