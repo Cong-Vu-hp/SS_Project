@@ -1,7 +1,7 @@
 # PHẦN MỀM BỘ CHỈNH ÂM THANH BẰNG NGÔN NGỮ PYTHON
 Phần mềm ứng dụng kiến thức đã học trong môn Tín hiệu và Hệ thống kết hợp các hàm có sẵn trong thư viện toán học numpy
 ## Cài đặt 
-Tải [Audiolab.exe] (https://github.com/Cong-Vu-hp/SS_Project/releases/download/v1.0.1/AudioLab.exe) phiên bản mới nhất trong mục Releases.
+Tải [Audiolab.exe](https://github.com/Cong-Vu-hp/SS_Project/releases/download/v1.0.1/AudioLab.exe) phiên bản mới nhất trong mục Releases.
 ## Ngôn ngữ / Thư viện sử dụng
 
 ## Tính năng
